@@ -40,6 +40,21 @@ def test_only_the_buyer_can_cancel(client, alice_order):
     assert resp.status_code == 404
 
 
+def test_cannot_cancel_after_ticket_is_transferred(client, payments, alice_order):
+    ticket_id = alice_order["ticket_ids"][0]
+    transfer = client.post(
+        f"/tickets/{ticket_id}/transfer", json={"to_email": "bob@example.com"}, headers=ALICE
+    )
+    assert transfer.status_code == 200
+
+    resp = client.post(f"/orders/{alice_order['id']}/cancel", headers=ALICE)
+    assert resp.status_code == 409
+    assert resp.get_json() == {"error": "order has transferred tickets"}
+    assert payments.refunds == []
+    assert [ticket["id"] for ticket in held_tickets(client, BOB)] == [ticket_id]
+    assert next(ticket for ticket in held_tickets(client, BOB) if ticket["id"] == ticket_id)["status"] == "valid"
+
+
 def test_cannot_cancel_after_event_starts(client, clock, alice_order):
     clock.advance(days=40)
     resp = client.post(f"/orders/{alice_order['id']}/cancel", headers=ALICE)
